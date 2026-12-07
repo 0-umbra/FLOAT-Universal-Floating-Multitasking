@@ -153,7 +153,8 @@ jobs:
         run: |
           for log in "$RUNNER_TEMP/gradle-tests.log" "$RUNNER_TEMP/gradle-lint.log" "$RUNNER_TEMP/gradle-build.log"; do
             if [ -f "$log" ]; then
-              DETAIL="$(tail -n 25 "$log" | tr '\n' ' ' | cut -c1-3000)"
+              DETAIL="$(grep -Ei '(^e: |error:|failure:|what went wrong|execution failed|could not|there were failing tests|tests completed|failed|exception)' "$log" | tail -n 15 | tr '\n' ' ' | cut -c1-3000 || true)"
+              if [ -z "$DETAIL" ]; then DETAIL="$(tail -n 35 "$log" | tr '\n' ' ' | cut -c1-3000)"; fi
               echo "::error title=Gradle diagnostics::$DETAIL"
               printf '\n### %s\n\n```text\n' "$(basename "$log")" >> "$GITHUB_STEP_SUMMARY"
               tail -n 50 "$log" >> "$GITHUB_STEP_SUMMARY"
