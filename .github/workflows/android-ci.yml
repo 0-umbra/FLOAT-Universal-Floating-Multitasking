@@ -1,0 +1,67 @@
+name: Android CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test, lint, and build debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
+      - name: Run Android lint
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon lintDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-lint.log"
+      - name: Build debug APK
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+      - name: Verify APK output
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify APK signature
+        env:
+          APK_PATH: app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK_PATH"
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: FLOAT-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Expose Gradle failure details
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP/gradle-tests.log" "$RUNNER_TEMP/gradle-lint.log" "$RUNNER_TEMP/gradle-build.log"; do
+            if [ -f "$log" ]; then
+              DETAIL="$(grep -Ei '(^e: |error:|failure:|what went wrong|execution failed|could not|there were failing tests|tests completed|failed|exception)' "$log" | tail -n 15 | tr '\n' ' ' | cut -c1-3000 || true)"
+              if [ -z "$DETAIL" ]; then DETAIL="$(tail -n 35 "$log" | tr '\n' ' ' | cut -c1-3000)"; fi
+              echo "::error title=Gradle diagnostics::$DETAIL"
+              printf '\n### %s\n\n```text\n' "$(basename "$log")" >> "$GITHUB_STEP_SUMMARY"
+              tail -n 50 "$log" >> "$GITHUB_STEP_SUMMARY"
+              printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
