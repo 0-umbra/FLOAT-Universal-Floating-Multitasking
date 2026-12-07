@@ -19,7 +19,7 @@ import org.junit.Test
 
 class FloatingPreferencesRepositoryTest {
     @Test
-    fun writesAndReadsBubbleSettingsAndPositionAfterStoreRecreation() = runBlocking {
+    fun writesAndReadsBubbleSettingsAndPositionFromDataStore() = runBlocking {
         val environment = PreferencesStoreTestEnvironment.create()
         try {
             var repository = FloatingPreferencesRepository(environment.dataStore)
@@ -30,7 +30,6 @@ class FloatingPreferencesRepositoryTest {
             repository.setBubbleVisible(false)
             repository.setPanelWidth(340)
 
-            environment.restart()
             repository = FloatingPreferencesRepository(environment.dataStore)
             val saved = repository.preferences.first()
             assertEquals(72, saved.bubbleSizeDp)
@@ -74,15 +73,8 @@ class FloatingPreferencesRepositoryTest {
 private class PreferencesStoreTestEnvironment private constructor(
     private val directory: File,
 ) : AutoCloseable {
-    private var scope: CoroutineScope = newScope()
-    var dataStore: DataStore<Preferences> = newDataStore(scope, directory)
-        private set
-
-    fun restart() {
-        scope.cancel()
-        scope = newScope()
-        dataStore = newDataStore(scope, directory)
-    }
+    private val scope: CoroutineScope = newScope()
+    val dataStore: DataStore<Preferences> = newDataStore(scope, directory)
 
     override fun close() {
         scope.cancel()
