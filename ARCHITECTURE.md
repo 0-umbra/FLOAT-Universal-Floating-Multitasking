@@ -3,8 +3,7 @@
 ## Repository audit (Phase 0)
 
 - The repository started as a single README and has no existing Android code, Gradle wrapper, tests, or CI.
-- The checked-out base is `4dd3fd5` (`main`'s initial commit). At audit time the only local/remote branch was `main`; no `develop` branch exists.
-- Arena assigns this work to `arena/98063415-float-universal-floating-multi`. The session branch is fixed, so work stays on that branch rather than switching to or creating `develop`.
+- The implementation is maintained on the Arena-assigned branch `arena/98063415-float-universal-floating-multi`; PR #1 targets `develop` and must remain unmerged until reviewed.
 - This sandbox has no Java, Gradle, or Android SDK installed. GitHub Actions is therefore configured as the authoritative Android build environment; a local Android build cannot currently be verified here.
 - Runtime application ID: `com.float.multitasking`; Kotlin source namespace: `com.floating.multitasking` because `float` is a reserved Java/Kotlin identifier and cannot be a source package. Kotlin, Compose, MVVM/repository direction, min SDK 26, target SDK 35, compile SDK 36.
 
@@ -27,9 +26,8 @@
 
 1. **Foundation:** Gradle/Compose identity, theme, truthful starter dashboard, CI and release workflows, project docs, plus a pure PiP compatibility classifier with unit coverage.
 2. **App drawer (implemented and CI-verified):** package repository, icons/names, search/sorting, DataStore favorites and FLOAT-launched recents, actual launch intents, and rule/repository tests. At commit `c1d2cee`, Android CI and Development APK workflows passed unit tests, lint, debug build, APK signature verification, and artifact upload; device installation has not been tested.
-3. **Overlay:** explicit permission flow, notification-backed foreground service, draggable/snap bubble, persistent position and control panel.
-4. **Compatibility and permissions:** connect the tested classifier to public per-app PiP metadata, optional local-only accessibility service, permission dashboard and guidance.
-5. **Persistence and reliability:** DataStore-backed display preferences, theme/layout controls, lifecycle recovery, privacy/about views.
-6. **Quality and release:** unit/UI coverage, lint/build checks, device validation and signed APK publishing.
+3. **Overlay (implemented, verification pending):** explicit permission gate, notification-backed foreground service, draggable/snapping bubble, persisted geometry and appearance, configuration-change handling, and compact actionable favorites/recents/search/app-launch panel. Unit coverage includes geometry, preferences, service/permission state, and panel projection/launch rules. GitHub Actions and physical-device verification are still required.
+4. **Compatibility and permissions (later):** connect the tested classifier to public per-app PiP metadata if viable; no accessibility service is included or needed for overlays and launching.
+5. **Quality and release:** complete CI verification, device validation, privacy review, and signed APK publishing only when explicitly requested.
 
-The app drawer source is implemented, but it has not yet passed an Android build in GitHub Actions or been exercised on a device. The overlay service, accessibility service and Android PiP-metadata integration are still not implemented.
+Phase 2 has passed GitHub Actions previously; the Phase 3 Android build has not yet run in this branch. No physical-device result is claimed.

@@ -4,7 +4,7 @@ FLOAT is an offline-first Android multitasking assistant in development. Its goa
 
 ## Current implementation status
 
-The foundation and Phase 2 app drawer are implemented: Kotlin/Compose project configuration, a system dark/light theme, a dashboard that reads overlay permission state, real installed-app discovery and launching, searchable/sortable grid and list layouts, locally persisted favorites and FLOAT-launched recents, and unit tests for drawer rules and persistence. Overlay foreground service, accessibility service, Android package-metadata integration for per-app PiP classification, persisted display preferences and the full permissions screen are not implemented yet. A standalone PiP classification rule exists; it does not inspect installed apps or claim that FLOAT can start PiP. The dashboard labels unfinished capabilities rather than simulating them.
+Phase 1 and Phase 2 are implemented and CI-verified. Phase 3 now adds a user-started Android foreground overlay service, a real draggable `TYPE_APPLICATION_OVERLAY` bubble, a compact favorites/recents/searchable-app panel, saved bubble geometry/settings, and dashboard controls. Phase 3 is awaiting GitHub Actions verification and physical-device testing; do not assume OEM behavior until tested. Accessibility service and Android package-metadata integration for per-app PiP classification are not implemented. A standalone PiP classification rule exists; it does not inspect installed apps or claim FLOAT can start PiP.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the audit, Android platform limitations and phased plan.
 
@@ -15,7 +15,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the audit, Android platform limitatio
 - Kotlin + Jetpack Compose; JDK 17; Gradle 8.11.1 / Android Gradle Plugin 8.10.1
 - No account, network backend, analytics, ads, root, or paid service
 
-`QUERY_ALL_PACKAGES` is declared for the planned general-purpose app drawer. Android package visibility otherwise hides many installed applications. Package discovery will be used locally to show launchable apps; installed-app inventory is not uploaded. The permission can trigger distribution-policy review and does not guarantee Google Play approval.
+`QUERY_ALL_PACKAGES` is declared for the general-purpose app drawer. Android package visibility otherwise hides many installed applications. Package discovery is used locally to show launchable apps; installed-app inventory is not uploaded. The permission can trigger distribution-policy review and does not guarantee Google Play approval.
+
+To try the Phase 3 overlay, install the debug APK, open FLOAT, grant **Display over other apps**, return to the visible FLOAT dashboard, and tap **Start floating controls**. Tap or drag the bubble to open or reposition it; use the foreground notification or dashboard to stop. Android and device-manufacturer background limits may stop the service. The debug APK is for testing and is not a production-signed release.
 
 ## Build using GitHub Actions (phone-friendly)
 

@@ -2,13 +2,13 @@
 
 ## Current behavior
 
-FLOAT has no account, network client, analytics, advertising SDK, or telemetry. It reads installed launchable package names and icons locally to populate the app drawer, and reads overlay permission state for the dashboard. The app drawer's installed-app inventory is not transmitted off-device.
+FLOAT has no account, network client, analytics, advertising SDK, or telemetry. It reads installed launchable package names and icons locally to populate the app drawer and floating panel, and reads overlay permission state for the dashboard and service gate. The app drawer's installed-app inventory is not transmitted off-device.
 
-## Planned behavior and data minimization
+## Local data and minimization
 
-Installed launchable-app names, icons, favorites, hidden-app choices, recent-launch history, and preferences are intended to remain on-device. The future app drawer requires package visibility (`QUERY_ALL_PACKAGES`) to serve its core function. The project will not upload the installed-app list.
+Installed launchable-app names, icons, favorites, recent-launch history, bubble placement, size, opacity, and display preferences remain on-device in app-private storage. Recent history records only apps launched through FLOAT. The app drawer requires package visibility (`QUERY_ALL_PACKAGES`) to serve its core function. The project does not upload the installed-app list.
 
-The optional accessibility feature is intended only to observe permitted foreground app/window changes needed to update local recent-app information. It will not inspect or store passwords, messages, typed text, or private screen content, and it will not send accessibility events off-device. It will never click controls or bypass Android security.
+FLOAT does not request or use an accessibility service. It does not capture other apps' screens or infer app activity globally; recents are limited to launches initiated by FLOAT.
 
 The floating feature will use Android's visible overlay permission and a foreground notification as required. No hidden overlay behavior is intended. Users can turn the feature off and revoke permissions in Android Settings.
 
