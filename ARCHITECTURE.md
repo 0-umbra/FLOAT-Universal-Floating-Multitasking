@@ -25,11 +25,11 @@
 
 ## Phased implementation
 
-1. **Foundation (current):** Gradle/Compose identity, theme, truthful starter dashboard, CI and release workflow, project docs, plus a pure PiP compatibility classifier with unit coverage.
-2. **App drawer:** package repository, icons/names, search/sorting, favorites/hidden apps/recent launches, actual launch intents, unit tests.
+1. **Foundation:** Gradle/Compose identity, theme, truthful starter dashboard, CI and release workflows, project docs, plus a pure PiP compatibility classifier with unit coverage.
+2. **App drawer (implemented; CI verification pending):** package repository, icons/names, search/sorting, DataStore favorites and FLOAT-launched recents, actual launch intents, and rule/repository tests.
 3. **Overlay:** explicit permission flow, notification-backed foreground service, draggable/snap bubble, persistent position and control panel.
 4. **Compatibility and permissions:** connect the tested classifier to public per-app PiP metadata, optional local-only accessibility service, permission dashboard and guidance.
-5. **Persistence and reliability:** DataStore-backed preferences, theme/layout controls, lifecycle recovery, privacy/about views.
+5. **Persistence and reliability:** DataStore-backed display preferences, theme/layout controls, lifecycle recovery, privacy/about views.
 6. **Quality and release:** unit/UI coverage, lint/build checks, device validation and signed APK publishing.
 
-The phases are incremental; this foundation does **not** claim that the app drawer, overlay service, accessibility service, or PiP classifier is already implemented.
+The app drawer source is implemented, but it has not yet passed an Android build in GitHub Actions or been exercised on a device. The overlay service, accessibility service and Android PiP-metadata integration are still not implemented.

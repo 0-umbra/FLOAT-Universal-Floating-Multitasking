@@ -4,7 +4,7 @@ FLOAT is an offline-first Android multitasking assistant in development. Its goa
 
 ## Current implementation status
 
-The initial foundation is in place: Kotlin/Compose project configuration, Material 3 dark/light system theme, an initial dashboard that reads overlay permission state, project architecture notes, CI and release workflows. **The installed-app drawer, app launching, favorites/recent history, overlay foreground service, accessibility service, Android package-metadata integration for per-app PiP classification, persisted settings and full permissions screen are not implemented yet. A standalone PiP classification rule and unit tests exist; this does not inspect installed apps or claim that FLOAT can start PiP.** The dashboard labels these limitations rather than simulating working controls.
+The foundation and Phase 2 app drawer are implemented: Kotlin/Compose project configuration, a system dark/light theme, a dashboard that reads overlay permission state, real installed-app discovery and launching, searchable/sortable grid and list layouts, locally persisted favorites and FLOAT-launched recents, and unit tests for drawer rules and persistence. Overlay foreground service, accessibility service, Android package-metadata integration for per-app PiP classification, persisted display preferences and the full permissions screen are not implemented yet. A standalone PiP classification rule exists; it does not inspect installed apps or claim that FLOAT can start PiP. The dashboard labels unfinished capabilities rather than simulating them.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the audit, Android platform limitations and phased plan.
 

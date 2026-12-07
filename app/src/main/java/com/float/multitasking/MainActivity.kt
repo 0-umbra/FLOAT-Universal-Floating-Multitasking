@@ -2,6 +2,7 @@ package com.float.multitasking
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,10 +41,17 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.float.multitasking.data.apps.AndroidInstalledAppsRepository
+import com.float.multitasking.data.preferences.DataStoreFavoritesRepository
+import com.float.multitasking.data.preferences.DataStoreRecentAppsRepository
+import com.float.multitasking.data.preferences.FloatDataStore
+import com.float.multitasking.ui.drawer.AppDrawerScreen
+import com.float.multitasking.ui.drawer.AppDrawerViewModel
+import com.float.multitasking.ui.drawer.AppDrawerViewModelFactory
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import com.float.multitasking.ui.theme.FloatTheme
 
 class MainActivity : ComponentActivity() {
@@ -50,19 +59,34 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             FloatTheme {
-                FloatDashboard(
-                    onOpenDrawer = {
-                        Toast.makeText(this, "App drawer is the next implementation phase.", Toast.LENGTH_SHORT).show()
-                    },
-                    onOpenOverlaySettings = {
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:$packageName"),
-                            ),
-                        )
-                    },
-                )
+                val appContext = applicationContext
+                val viewModelFactory = remember(appContext) {
+                    val dataStore = FloatDataStore.get(appContext)
+                    AppDrawerViewModelFactory(
+                        installedAppsRepository = AndroidInstalledAppsRepository(appContext),
+                        favoritesRepository = DataStoreFavoritesRepository(dataStore),
+                        recentAppsRepository = DataStoreRecentAppsRepository(dataStore),
+                    )
+                }
+                val drawerViewModel: AppDrawerViewModel = viewModel(factory = viewModelFactory)
+                var drawerOpen by rememberSaveable { mutableStateOf(false) }
+                BackHandler(enabled = drawerOpen) { drawerOpen = false }
+
+                if (drawerOpen) {
+                    AppDrawerScreen(viewModel = drawerViewModel, onBack = { drawerOpen = false })
+                } else {
+                    FloatDashboard(
+                        onOpenDrawer = { drawerOpen = true },
+                        onOpenOverlaySettings = {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:$packageName"),
+                                ),
+                            )
+                        },
+                    )
+                }
             }
         }
     }

@@ -2,7 +2,7 @@
 
 ## Current behavior
 
-This initial foundation has no account, network client, analytics, advertising SDK, or telemetry. It reads the system overlay permission state to display it on the dashboard. It does not enumerate installed packages yet.
+FLOAT has no account, network client, analytics, advertising SDK, or telemetry. It reads installed launchable package names and icons locally to populate the app drawer, and reads overlay permission state for the dashboard. The app drawer's installed-app inventory is not transmitted off-device.
 
 ## Planned behavior and data minimization
 
