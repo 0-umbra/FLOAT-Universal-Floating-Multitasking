@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.float.multitasking"
+    namespace = "com.floating.multitasking"
     compileSdk = 36
 
     defaultConfig {

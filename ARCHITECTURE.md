@@ -6,7 +6,7 @@
 - The checked-out base is `4dd3fd5` (`main`'s initial commit). At audit time the only local/remote branch was `main`; no `develop` branch exists.
 - Arena assigns this work to `arena/98063415-float-universal-floating-multi`. The session branch is fixed, so work stays on that branch rather than switching to or creating `develop`.
 - This sandbox has no Java, Gradle, or Android SDK installed. GitHub Actions is therefore configured as the authoritative Android build environment; a local Android build cannot currently be verified here.
-- Application identity: `com.float.multitasking`; Kotlin, Compose, MVVM/repository direction, min SDK 26, target SDK 35, compile SDK 36.
+- Runtime application ID: `com.float.multitasking`; Kotlin source namespace: `com.floating.multitasking` because `float` is a reserved Java/Kotlin identifier and cannot be a source package. Kotlin, Compose, MVVM/repository direction, min SDK 26, target SDK 35, compile SDK 36.
 
 ## Architecture
 
