@@ -40,7 +40,10 @@ class AndroidInstalledAppsRepository(
             }
             .distinctBy { it.activityInfo.packageName }
             .mapNotNull(::toAppInfo)
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label }.thenBy { it.packageName })
+            .sortedWith(
+                compareBy<AppInfo, String>(String.CASE_INSENSITIVE_ORDER) { app -> app.label }
+                    .thenBy(AppInfo::packageName),
+            )
             .toList()
     }
 

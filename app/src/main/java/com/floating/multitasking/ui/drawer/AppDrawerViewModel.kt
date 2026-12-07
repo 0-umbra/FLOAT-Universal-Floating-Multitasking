@@ -87,7 +87,10 @@ class AppDrawerViewModel(
             ),
             totalAppCount = drawer.apps.size,
             favoriteApps = drawer.apps.filter { it.packageName in drawer.favorites }
-                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label }.thenBy { it.packageName }),
+                .sortedWith(
+                    compareBy<AppInfo, String>(String.CASE_INSENSITIVE_ORDER) { app -> app.label }
+                        .thenBy(AppInfo::packageName),
+                ),
             recentApps = drawer.recentLaunches.mapNotNull { recent ->
                 drawer.apps.firstOrNull { it.packageName == recent.packageName }
             }.distinctBy(AppInfo::packageName).take(8),
