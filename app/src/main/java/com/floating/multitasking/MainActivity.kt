@@ -71,6 +71,7 @@ import com.floating.multitasking.ui.dashboard.CompatibilityQuickLaunchCard
 import com.floating.multitasking.ui.drawer.AppDrawerScreen
 import com.floating.multitasking.ui.drawer.AppDrawerViewModel
 import com.floating.multitasking.ui.drawer.AppDrawerViewModelFactory
+import com.floating.multitasking.ui.diagnostics.MultitaskingDiagnosticsScreen
 import com.floating.multitasking.ui.theme.FloatTheme
 import kotlinx.coroutines.launch
 
@@ -92,12 +93,22 @@ class MainActivity : ComponentActivity() {
                 var drawerOpen by rememberSaveable {
                     mutableStateOf(this@MainActivity.intent.getBooleanExtra(EXTRA_OPEN_DRAWER, false))
                 }
-                BackHandler(enabled = drawerOpen) { drawerOpen = false }
-                if (drawerOpen) {
-                    AppDrawerScreen(viewModel = drawerViewModel, onBack = { drawerOpen = false })
-                } else {
-                    FloatDashboard(
+                var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
+                var diagnosticsRefresh by rememberSaveable { mutableStateOf(0) }
+                BackHandler(enabled = drawerOpen || diagnosticsOpen) {
+                    if (drawerOpen) drawerOpen = false else diagnosticsOpen = false
+                }
+                when {
+                    drawerOpen -> AppDrawerScreen(viewModel = drawerViewModel, onBack = { drawerOpen = false })
+                    diagnosticsOpen -> MultitaskingDiagnosticsScreen(
+                        activity = this@MainActivity,
+                        onBack = { diagnosticsOpen = false },
+                        refreshToken = diagnosticsRefresh,
+                        onRefresh = { diagnosticsRefresh += 1 },
+                    )
+                    else -> FloatDashboard(
                         onOpenDrawer = { drawerOpen = true },
+                        onOpenDiagnostics = { diagnosticsOpen = true },
                         onOpenOverlaySettings = { OverlayPermissionSettingsLauncher.open(this@MainActivity) },
                     )
                 }
@@ -113,6 +124,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FloatDashboard(
     onOpenDrawer: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     onOpenOverlaySettings: () -> OverlaySettingsLaunchResult,
 ) {
     val context = LocalContext.current
@@ -360,6 +372,11 @@ private fun FloatDashboard(
             }
 
             CompatibilityQuickLaunchCard(mutedText = mutedText, accent = accent, onOpenDrawer = onOpenDrawer)
+
+            Button(onClick = onOpenDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                Text("OPEN MULTITASKING DIAGNOSTICS")
+            }
+            Text("Read-only Android feature and app-metadata checks. This does not enable PiP or freeform windows.", color = mutedText, style = MaterialTheme.typography.bodySmall)
 
             Text("DEVICE STATUS", style = MaterialTheme.typography.labelMedium, color = accent)
             StatusCard("Overlay capability", capability.name.lowercase().replace('_', ' '), mutedText)
