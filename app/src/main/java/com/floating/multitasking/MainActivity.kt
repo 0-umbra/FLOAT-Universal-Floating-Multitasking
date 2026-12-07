@@ -1,12 +1,9 @@
 package com.floating.multitasking
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,16 +59,20 @@ import com.floating.multitasking.data.preferences.FloatDataStore
 import com.floating.multitasking.data.preferences.FloatingPreferencesRepository
 import com.floating.multitasking.domain.model.FloatingPreferences
 import com.floating.multitasking.domain.overlay.FloatingServiceState
-import com.floating.multitasking.permissions.OverlayPermissionChecker
+import com.floating.multitasking.notifications.CompatibilityNotificationShortcuts
+import com.floating.multitasking.notifications.NotificationShortcutResult
+import com.floating.multitasking.permissions.OverlayCapabilityDetector
+import com.floating.multitasking.permissions.OverlayCompatibilityPreference
+import com.floating.multitasking.permissions.OverlayPermissionSettingsLauncher
+import com.floating.multitasking.permissions.OverlaySettingsLaunchResult
 import com.floating.multitasking.services.FloatingServiceController
 import com.floating.multitasking.services.StartFloatingResult
+import com.floating.multitasking.ui.dashboard.CompatibilityQuickLaunchCard
 import com.floating.multitasking.ui.drawer.AppDrawerScreen
 import com.floating.multitasking.ui.drawer.AppDrawerViewModel
 import com.floating.multitasking.ui.drawer.AppDrawerViewModelFactory
 import com.floating.multitasking.ui.theme.FloatTheme
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,47 +89,80 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 val drawerViewModel: AppDrawerViewModel = viewModel(factory = viewModelFactory)
-                var drawerOpen by rememberSaveable { mutableStateOf(false) }
+                var drawerOpen by rememberSaveable {
+                    mutableStateOf(this@MainActivity.intent.getBooleanExtra(EXTRA_OPEN_DRAWER, false))
+                }
                 BackHandler(enabled = drawerOpen) { drawerOpen = false }
                 if (drawerOpen) {
                     AppDrawerScreen(viewModel = drawerViewModel, onBack = { drawerOpen = false })
                 } else {
                     FloatDashboard(
                         onOpenDrawer = { drawerOpen = true },
-                        onOpenOverlaySettings = {
-                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                        },
+                        onOpenOverlaySettings = { OverlayPermissionSettingsLauncher.open(this@MainActivity) },
                     )
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_DRAWER = "com.float.multitasking.extra.OPEN_DRAWER"
     }
 }
 
 @Composable
 private fun FloatDashboard(
     onOpenDrawer: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
+    onOpenOverlaySettings: () -> OverlaySettingsLaunchResult,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
     val preferencesRepository = remember(context) {
         FloatingPreferencesRepository(FloatDataStore.get(context.applicationContext))
     }
+    val compatibilityPreference = remember(context) { OverlayCompatibilityPreference(context) }
     val preferences by preferencesRepository.preferences.collectAsState(initial = FloatingPreferences())
     val serviceState by FloatingServiceController.state.collectAsState()
-    val coroutineScope = rememberCoroutineScope()
-    var overlayAllowed by remember(context) { mutableStateOf(OverlayPermissionChecker.isGranted(context)) }
+    var userReportedMissingControl by remember(context) {
+        mutableStateOf(compatibilityPreference.userReportedMissingControl())
+    }
+    var overlaySnapshot by remember(context, userReportedMissingControl) {
+        mutableStateOf(
+            OverlayCapabilityDetector(
+                context,
+                userReportedMissingControl,
+                compatibilityPreference.settingsActionPreviouslyOpened(),
+            ).detectSnapshot(),
+        )
+    }
     var actionMessage by remember { mutableStateOf<String?>(null) }
+    var requestNotificationAfterPermission by remember { mutableStateOf(false) }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { /* Starting a foreground service remains possible; OS still surfaces it in task manager. */ }
+    ) { granted ->
+        val shouldPublish = requestNotificationAfterPermission
+        requestNotificationAfterPermission = false
+        actionMessage = when {
+            !shouldPublish -> actionMessage
+            granted -> publishCompatibilityShortcuts(context)
+            else -> "Notification permission was not granted; use FLOAT's on-screen quick-launch buttons instead."
+        }
+    }
 
-    DisposableEffect(lifecycleOwner, context) {
+    DisposableEffect(lifecycleOwner, context, compatibilityPreference, userReportedMissingControl) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                overlayAllowed = OverlayPermissionChecker.isGranted(context)
-                if (!overlayAllowed && FloatingServiceController.isRunning(context)) {
+                overlaySnapshot = OverlayCapabilityDetector(
+                    context,
+                    compatibilityPreference.userReportedMissingControl(),
+                    compatibilityPreference.settingsActionPreviouslyOpened(),
+                ).detectSnapshot()
+                userReportedMissingControl = compatibilityPreference.userReportedMissingControl()
+                if (overlaySnapshot.capability != com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_AVAILABLE &&
+                    FloatingServiceController.isRunning(context)
+                ) {
                     FloatingServiceController.stop(context)
                 } else {
                     FloatingServiceController.isRunning(context)
@@ -137,11 +172,46 @@ private fun FloatDashboard(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    val capability = overlaySnapshot.capability
     val dark = isSystemInDarkTheme()
     val mutedText = if (dark) Color(0xFFB5B8C2) else Color(0xFF5D626F)
     val accent = if (dark) Color(0xFFA99AE8) else Color(0xFF6955A8)
     val serviceRunning = serviceState == FloatingServiceState.RUNNING ||
         serviceState == FloatingServiceState.STARTING || serviceState == FloatingServiceState.STOPPING
+    val serviceActive = serviceState == FloatingServiceState.RUNNING
+    val fullMode = capability == com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_AVAILABLE
+
+    val openSettingsAndReport: () -> Unit = {
+        val launchResult = onOpenOverlaySettings()
+        if (launchResult == OverlaySettingsLaunchResult.OPENED) {
+            compatibilityPreference.markSettingsActionOpened()
+        } else {
+            compatibilityPreference.clearSettingsActionOpened()
+        }
+        overlaySnapshot = OverlayCapabilityDetector(
+            context,
+            compatibilityPreference.userReportedMissingControl(),
+            compatibilityPreference.settingsActionPreviouslyOpened(),
+        ).detectSnapshot()
+        actionMessage = when (launchResult) {
+            OverlaySettingsLaunchResult.OPENED -> "Settings opened. FLOAT will re-check Settings.canDrawOverlays when you return; opening the page does not grant access."
+            OverlaySettingsLaunchResult.NO_SETTINGS_ACTIVITY -> "Android did not provide the per-app overlay settings activity. FLOAT stays in Compatibility Mode."
+            OverlaySettingsLaunchResult.SECURITY_DENIED -> "Android denied access to overlay settings. FLOAT stays in Compatibility Mode."
+            OverlaySettingsLaunchResult.FAILED -> "Could not open overlay settings. FLOAT stays in Compatibility Mode."
+        }
+    }
+
+    val addNotificationShortcuts: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotificationAfterPermission = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            actionMessage = publishCompatibilityShortcuts(context)
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -153,125 +223,175 @@ private fun FloatDashboard(
                     Text("FLOAT", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = accent)
                     Text("Your apps, one tap away.", color = mutedText)
                 }
-                Text(if (serviceRunning) "●" else "○", color = if (serviceRunning) Color(0xFF69B786) else mutedText, fontSize = 25.sp)
+                Text(if (serviceActive && fullMode) "●" else "○", color = if (serviceActive && fullMode) Color(0xFF69B786) else mutedText, fontSize = 25.sp)
             }
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("FLOATING CONTROLS", style = MaterialTheme.typography.labelMedium, color = accent)
-                    Text(
-                        when (serviceState) {
-                            FloatingServiceState.RUNNING -> "Floating service is active"
-                            FloatingServiceState.STARTING -> "Starting floating controls…"
-                            FloatingServiceState.STOPPING -> "Stopping floating controls…"
-                            FloatingServiceState.STOPPED -> "Floating service is off"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Text(
-                        "A movable app-launcher bubble stays above other apps while FLOAT is active. Android may stop background work; the persistent notification has a stop action.",
-                        color = mutedText,
-                    )
-                    Button(
-                        onClick = {
-                            if (!overlayAllowed) {
-                                onOpenOverlaySettings()
-                            } else {
-                                val result = FloatingServiceController.start(context)
-                                actionMessage = when (result) {
-                                    StartFloatingResult.START_REQUESTED -> "Starting FLOAT controls."
-                                    StartFloatingResult.ALREADY_RUNNING -> "FLOAT is already active."
-                                    StartFloatingResult.OVERLAY_PERMISSION_REQUIRED -> "Grant overlay access, then return and tap Start."
-                                    StartFloatingResult.START_NOT_ALLOWED -> "Android did not allow the service to start. Open FLOAT and try again."
-                                }
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("OVERLAY CAPABILITY", style = MaterialTheme.typography.labelMedium, color = accent)
+                    Text(capabilityTitle(capability), style = MaterialTheme.typography.titleLarge)
+                    Text(capabilityDescription(capability), color = mutedText)
+                    Text("Device · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", color = mutedText, style = MaterialTheme.typography.bodySmall)
+                    Text("Settings.canDrawOverlays · ${overlaySnapshot.canDrawOverlays?.toString() ?: "unknown"}", color = mutedText, style = MaterialTheme.typography.bodySmall)
+                    Text("Overlay Settings action handler · ${overlaySnapshot.settingsRouteAvailable?.let { if (it) "found" else "not found" } ?: "unknown"}", color = mutedText, style = MaterialTheme.typography.bodySmall)
+                    Text("Settings action opened before · ${overlaySnapshot.settingsActionPreviouslyOpened}", color = mutedText, style = MaterialTheme.typography.bodySmall)
+
+                    when (capability) {
+                        com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_AVAILABLE -> {
+                            Button(
+                                onClick = {
+                                    actionMessage = when (FloatingServiceController.start(context)) {
+                                        StartFloatingResult.START_REQUESTED -> "Starting FLOAT. The bubble appears only after Android accepts the overlay window."
+                                        StartFloatingResult.ALREADY_RUNNING -> "FLOAT service is already running."
+                                        StartFloatingResult.OVERLAY_PERMISSION_REQUIRED -> "Android reports overlay access is not granted. Recheck permission settings."
+                                        StartFloatingResult.START_NOT_ALLOWED -> "Android did not allow the foreground service to start. Open FLOAT and try again."
+                                    }
+                                },
+                                enabled = !serviceRunning,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    when (serviceState) {
+                                        FloatingServiceState.RUNNING -> "FLOATING MODE RUNNING"
+                                        FloatingServiceState.STARTING -> "FLOATING MODE STARTING…"
+                                        FloatingServiceState.STOPPING -> "FLOATING MODE STOPPING…"
+                                        FloatingServiceState.STOPPED -> "START FULL FLOATING MODE"
+                                    },
+                                )
                             }
-                        },
-                        enabled = !serviceRunning,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(if (overlayAllowed) "Start floating controls" else "Grant overlay access")
-                    }
-                    TextButton(onClick = onOpenOverlaySettings, modifier = Modifier.fillMaxWidth()) {
-                        Text("OVERLAY PERMISSION SETTINGS")
+                        }
+                        com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_PERMISSION_REQUIRED -> {
+                            Button(onClick = openSettingsAndReport, modifier = Modifier.fillMaxWidth()) {
+                                Text("OPEN OVERLAY PERMISSION SETTINGS")
+                            }
+                            TextButton(
+                                onClick = {
+                                    compatibilityPreference.markControlUnavailable()
+                                    userReportedMissingControl = true
+                                    overlaySnapshot = OverlayCapabilityDetector(context, true).detectSnapshot()
+                                    actionMessage = "Compatibility Mode selected. FLOAT will not create an overlay bubble on this device."
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("I cannot find this permission on my device") }
+                        }
+                        com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_UNAVAILABLE -> {
+                            Text("Compatibility Mode is active. FLOAT will not create a bubble or claim floating mode is running.", color = mutedText)
+                            TextButton(onClick = {
+                                compatibilityPreference.clearReport()
+                                userReportedMissingControl = false
+                                overlaySnapshot = OverlayCapabilityDetector(context, false).detectSnapshot()
+                                openSettingsAndReport()
+                            }, modifier = Modifier.fillMaxWidth()) { Text("RECHECK AND TRY OVERLAY SETTINGS") }
+                        }
+                        com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_UNKNOWN -> {
+                            Text("FLOAT cannot verify overlay permission on this system. Compatibility Mode remains active until Android's access is confirmed.", color = mutedText)
+                            TextButton(onClick = openSettingsAndReport, modifier = Modifier.fillMaxWidth()) {
+                                Text("TRY OVERLAY PERMISSION SETTINGS")
+                            }
+                        }
                     }
                     if (serviceRunning) {
-                        TextButton(
-                            onClick = {
-                                if (preferences.bubbleVisible) {
-                                    FloatingServiceController.hideBubble(context)
-                                    actionMessage = "Bubble hidden. Use Show bubble to bring it back."
-                                } else {
-                                    FloatingServiceController.showBubble(context)
-                                    actionMessage = "Bubble shown."
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (preferences.bubbleVisible) "HIDE BUBBLE" else "SHOW BUBBLE") }
+                        Text("Service state · ${serviceState.name.lowercase().replaceFirstChar(Char::uppercase)}", color = mutedText)
+                        if (fullMode) {
+                            TextButton(
+                                onClick = {
+                                    if (preferences.bubbleVisible) {
+                                        FloatingServiceController.hideBubble(context)
+                                        actionMessage = "Bubble hidden. Use Show bubble to bring it back."
+                                    } else {
+                                        FloatingServiceController.showBubble(context)
+                                        actionMessage = "Bubble shown."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(if (preferences.bubbleVisible) "HIDE BUBBLE" else "SHOW BUBBLE") }
+                        }
                         TextButton(
                             onClick = {
                                 FloatingServiceController.stop(context)
-                                actionMessage = "FLOAT controls stopped."
+                                actionMessage = "FLOAT service stopped."
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("STOP FLOAT") }
-                    }
-                    if (!overlayAllowed) {
-                        Text("Overlay access is off. FLOAT will not start until you enable ‘Display over other apps’ and return here.", color = mutedText)
                     }
                     actionMessage?.let { Text(it, color = accent) }
                 }
             }
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("BUBBLE SETTINGS", style = MaterialTheme.typography.labelMedium, color = accent)
-                    Text("Size · ${preferences.bubbleSizeDp} dp")
-                    Slider(
-                        value = preferences.bubbleSizeDp.toFloat(),
-                        onValueChange = { value -> coroutineScope.launch { preferencesRepository.setBubbleSize(value.toInt()) } },
-                        valueRange = FloatingPreferences.MIN_BUBBLE_SIZE_DP.toFloat()..FloatingPreferences.MAX_BUBBLE_SIZE_DP.toFloat(),
-                        steps = 7,
-                    )
-                    Text("Opacity · ${(preferences.bubbleOpacity * 100).toInt()}%")
-                    Slider(
-                        value = preferences.bubbleOpacity,
-                        onValueChange = { value -> coroutineScope.launch { preferencesRepository.setBubbleOpacity(value) } },
-                        valueRange = FloatingPreferences.MIN_BUBBLE_OPACITY..FloatingPreferences.MAX_BUBBLE_OPACITY,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Snap bubble to nearest screen edge", modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = preferences.edgeSnappingEnabled,
-                            onCheckedChange = { enabled -> coroutineScope.launch { preferencesRepository.setEdgeSnapping(enabled) } },
+            if (fullMode) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("BUBBLE SETTINGS", style = MaterialTheme.typography.labelMedium, color = accent)
+                        Text("Size · ${preferences.bubbleSizeDp} dp")
+                        Slider(
+                            value = preferences.bubbleSizeDp.toFloat(),
+                            onValueChange = { value -> coroutineScope.launch { preferencesRepository.setBubbleSize(value.toInt()) } },
+                            valueRange = FloatingPreferences.MIN_BUBBLE_SIZE_DP.toFloat()..FloatingPreferences.MAX_BUBBLE_SIZE_DP.toFloat(),
+                            steps = 7,
                         )
+                        Text("Opacity · ${(preferences.bubbleOpacity * 100).toInt()}%")
+                        Slider(
+                            value = preferences.bubbleOpacity,
+                            onValueChange = { value -> coroutineScope.launch { preferencesRepository.setBubbleOpacity(value) } },
+                            valueRange = FloatingPreferences.MIN_BUBBLE_OPACITY..FloatingPreferences.MAX_BUBBLE_OPACITY,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Snap bubble to nearest screen edge", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = preferences.edgeSnappingEnabled,
+                                onCheckedChange = { enabled -> coroutineScope.launch { preferencesRepository.setEdgeSnapping(enabled) } },
+                            )
+                        }
+                        Text("Saved on this device. A running bubble applies size and opacity changes immediately.", color = mutedText, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text("Changes are stored on this device. A running bubble updates size and opacity immediately.", color = mutedText, style = MaterialTheme.typography.bodySmall)
+                }
+            } else {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("COMPATIBILITY MODE", style = MaterialTheme.typography.labelMedium, color = accent)
+                        Text("No floating window is shown in this mode.", style = MaterialTheme.typography.titleMedium)
+                        Text("The app drawer, favorites, FLOAT-launched recents, and quick launch remain available. The current checks do not confirm a usable overlay grant path on this installation.", color = mutedText)
+                        Button(onClick = addNotificationShortcuts, modifier = Modifier.fillMaxWidth()) {
+                            Text("ADD NOTIFICATION QUICK-LAUNCH SHORTCUTS")
+                        }
+                        Text("Notification shortcuts are optional and depend on notification permission and device policy.", color = mutedText, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("QUICK ACCESS", style = MaterialTheme.typography.labelMedium, color = accent)
-                    Text("App drawer", style = MaterialTheme.typography.titleMedium)
-                    Text("Browse installed apps, manage favorites, and launch apps from FLOAT.", color = mutedText)
-                    TextButton(onClick = onOpenDrawer, modifier = Modifier.align(Alignment.End)) { Text("OPEN DRAWER") }
-                }
-            }
+            CompatibilityQuickLaunchCard(mutedText = mutedText, accent = accent, onOpenDrawer = onOpenDrawer)
 
             Text("DEVICE STATUS", style = MaterialTheme.typography.labelMedium, color = accent)
-            StatusCard("Overlay access", if (overlayAllowed) "Granted" else "Not granted", mutedText)
+            StatusCard("Overlay capability", capability.name.lowercase().replace('_', ' '), mutedText)
             StatusCard("Floating service", serviceState.name.lowercase().replaceFirstChar(Char::uppercase), mutedText)
             StatusCard("Accessibility", "Not used", mutedText)
             StatusCard("PiP", "Controlled by each app and Android", mutedText)
             Spacer(Modifier.height(8.dp))
-            Text("FLOAT launches apps normally; it does not capture screens, force picture-in-picture, or guarantee uninterrupted background execution.", color = mutedText, style = MaterialTheme.typography.bodySmall)
+            Text("FLOAT launches apps normally; compatibility mode does not embed other apps or imitate a floating window. Android and device-maker background rules may stop services.", color = mutedText, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+private fun capabilityTitle(capability: com.floating.multitasking.domain.overlay.OverlayCapability): String = when (capability) {
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_AVAILABLE -> "Full Floating Mode available"
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_PERMISSION_REQUIRED -> "Overlay permission not granted"
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_UNAVAILABLE -> "Overlay access unavailable · Compatibility Mode"
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_UNKNOWN -> "Overlay access could not be verified · Compatibility Mode"
+}
+
+private fun capabilityDescription(capability: com.floating.multitasking.domain.overlay.OverlayCapability): String = when (capability) {
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_AVAILABLE -> "Android currently reports Settings.canDrawOverlays as true. The service can be started by your tap while FLOAT is visible."
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_PERMISSION_REQUIRED -> "Android reports access is not granted and a Settings handler exists for the overlay action. This does not prove that the handler shows a usable control on every firmware."
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_UNAVAILABLE -> "The overlay Settings action did not resolve, or you reported that this firmware does not expose a usable overlay control. This is a limitation detected for this installation, not a claim about all Android Go devices."
+    com.floating.multitasking.domain.overlay.OverlayCapability.OVERLAY_UNKNOWN -> "Android did not provide enough information to confirm overlay access. FLOAT will use Compatibility Mode unless the system reports access granted."
+}
+
+private fun publishCompatibilityShortcuts(context: android.content.Context): String = when (
+    CompatibilityNotificationShortcuts.publish(context)
+) {
+    NotificationShortcutResult.PUBLISHED -> "FLOAT notification shortcuts added."
+    NotificationShortcutResult.PERMISSION_REQUIRED -> "Android requires notification permission before adding shortcuts."
+    NotificationShortcutResult.UNAVAILABLE -> "This device could not publish notification shortcuts; use the on-screen quick-launch controls."
 }
 
 @Composable

@@ -124,8 +124,13 @@ class FloatingOverlayService : Service() {
         FloatingServiceController.markStarting()
         serviceScope.launch {
             try {
-                windowManager.start(preferencesRepository.preferences.first())
-                FloatingServiceController.markRunning()
+                val overlayReady = windowManager.start(preferencesRepository.preferences.first())
+                if (overlayReady && OverlayPermissionChecker.isGranted(this@FloatingOverlayService)) {
+                    FloatingServiceController.markRunning()
+                } else {
+                    FloatingServiceController.markStopped()
+                    stopSelf(startId)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
@@ -167,7 +172,7 @@ class FloatingOverlayService : Service() {
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(0, "Stop FLOAT", stopPendingIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop FLOAT", stopPendingIntent)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

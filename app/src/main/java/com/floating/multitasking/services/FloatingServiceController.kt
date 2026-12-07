@@ -61,7 +61,7 @@ object FloatingServiceController {
         val serviceRunning = (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
             .getRunningServices(Int.MAX_VALUE)
             .any { it.service.className == FloatingOverlayService::class.java.name }
-        if (serviceRunning) stateMachine.onStarted() else stateMachine.onStopped()
+        if (!serviceRunning) stateMachine.onStopped()
         publishState()
         return serviceRunning
     }

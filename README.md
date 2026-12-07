@@ -4,7 +4,7 @@ FLOAT is an offline-first Android multitasking assistant in development. Its goa
 
 ## Current implementation status
 
-Phase 1 and Phase 2 are implemented and CI-verified. Phase 3 now adds a user-started Android foreground overlay service, a real draggable `TYPE_APPLICATION_OVERLAY` bubble, a compact favorites/recents/searchable-app panel, saved bubble geometry/settings, and dashboard controls. Phase 3 is awaiting GitHub Actions verification and physical-device testing; do not assume OEM behavior until tested. Accessibility service and Android package-metadata integration for per-app PiP classification are not implemented. A standalone PiP classification rule exists; it does not inspect installed apps or claim FLOAT can start PiP.
+Phase 1 and Phase 2 are implemented and CI-verified. Phase 3 adds a permission-gated Android foreground overlay service, a real draggable `TYPE_APPLICATION_OVERLAY` bubble, and a compact favorites/recents/searchable-app panel. Runtime detection checks `Settings.canDrawOverlays` and whether Android resolves the package-scoped overlay Settings intent. If the standard route is absent, checks fail, or the user reports the setting is missing, FLOAT stays in Compatibility Mode: no bubble/service is shown, while the drawer, favorites, FLOAT-launched recents, quick-launch buttons, and optional notification shortcuts remain available. Android's [Go edition guidance](https://developer.android.com/guide/topics/androidgo) lists System alert window as disabled by default, and Android's [Android 10 Go behavior documentation](https://developer.android.com/about/versions/10/behavior-changes-all) describes a hard denial on that release; this does not establish the exact Moto E13 / Android 13 Go firmware result. FLOAT does not infer capability from the Go label: its live `Settings.canDrawOverlays` and Settings-route checks, plus the user's report if the control is missing, determine the displayed state. The Moto E13 firmware has not been directly inspected by this build environment. Accessibility service and Android package-metadata integration for per-app PiP classification are not implemented.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the audit, Android platform limitations and phased plan.
 
@@ -17,7 +17,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the audit, Android platform limitatio
 
 `QUERY_ALL_PACKAGES` is declared for the general-purpose app drawer. Android package visibility otherwise hides many installed applications. Package discovery is used locally to show launchable apps; installed-app inventory is not uploaded. The permission can trigger distribution-policy review and does not guarantee Google Play approval.
 
-To try the Phase 3 overlay, install the debug APK, open FLOAT, grant **Display over other apps**, return to the visible FLOAT dashboard, and tap **Start floating controls**. Tap or drag the bubble to open or reposition it; use the foreground notification or dashboard to stop. Android and device-manufacturer background limits may stop the service. The debug APK is for testing and is not a production-signed release.
+On a device that exposes the overlay control, install the debug APK, open FLOAT, review the displayed runtime checks, open **Overlay permission settings**, grant **Display over other apps**, and return. FLOAT re-checks `Settings.canDrawOverlays`; it does not infer permission from the Settings page opening. If the setting is missing, choose **I cannot find this permission on my device** to persist Compatibility Mode. The app drawer and quick-launch controls remain usable; notification shortcuts are optional and require notification permission. The Moto E13 Android 13 Go Edition result is not known until tested on that physical device. The debug APK is for testing and is not a production-signed release.
 
 ## Build using GitHub Actions (phone-friendly)
 
@@ -40,8 +40,8 @@ The release workflow uses the repository-provided `GITHUB_TOKEN` with `contents:
 
 ## Android behavior and privacy
 
-- Overlay access is a special user-granted permission. The planned bubble will only run after explicit enablement and will use a visible foreground notification where required.
-- Accessibility is optional, requires explicit enablement in Android Settings, and will only be used for local app/window change assistance. It will not read messages, passwords, keystrokes, or transmit screen/accessibility data.
+- Overlay access is a special user-granted permission. The bubble only starts after Android currently reports `Settings.canDrawOverlays(context) == true` and the user taps Start while FLOAT is visible. A foreground notification is used where required.
+- FLOAT does not request or use an accessibility service.
 - Native PiP is controlled by the target app and Android. FLOAT may inspect available public metadata and explain what it can detect, but cannot force an arbitrary app into PiP.
 - Stock Android does not grant ordinary apps authority to embed arbitrary apps in independently interactive freeform windows. FLOAT will launch apps normally when no supported windowing mode is available.
 - Android and device vendors can stop background services; uninterrupted availability is not guaranteed.

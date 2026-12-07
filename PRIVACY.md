@@ -10,7 +10,7 @@ Installed launchable-app names, icons, favorites, recent-launch history, bubble 
 
 FLOAT does not request or use an accessibility service. It does not capture other apps' screens or infer app activity globally; recents are limited to launches initiated by FLOAT.
 
-The floating feature will use Android's visible overlay permission and a foreground notification as required. No hidden overlay behavior is intended. Users can turn the feature off and revoke permissions in Android Settings.
+The floating feature starts only after Android reports overlay access and the user taps Start while FLOAT is visible. Android's standard per-app Settings route is checked and opened explicitly; opening it is not treated as a grant. If the user reports that the control is missing, that compatibility choice is stored locally. Optional notification shortcuts are published only on user request and require notification permission where the OS requires it. No hidden overlay behavior is intended.
 
 ## Android limitations
 

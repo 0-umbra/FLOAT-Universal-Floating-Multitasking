@@ -48,10 +48,10 @@ class FloatingWindowManager(
     private var panelParams: AndroidWindowManager.LayoutParams? = null
     private var preferenceJob: Job? = null
 
-    fun start(initialPreferences: FloatingPreferences) {
+    fun start(initialPreferences: FloatingPreferences): Boolean {
         if (!OverlayPermissionChecker.isGranted(appContext)) {
             onOverlayPermissionLost()
-            return
+            return false
         }
         preferences = initialPreferences
         preferenceJob?.cancel()
@@ -59,6 +59,7 @@ class FloatingWindowManager(
             preferencesRepository.preferences.collect(::onPreferencesChanged)
         }
         if (preferences.bubbleVisible) addBubbleIfNeeded()
+        return !preferences.bubbleVisible || bubbleView != null
     }
 
     fun showBubble() {
