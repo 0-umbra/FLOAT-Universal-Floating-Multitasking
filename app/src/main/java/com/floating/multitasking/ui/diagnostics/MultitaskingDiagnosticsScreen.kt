@@ -57,7 +57,7 @@ fun MultitaskingDiagnosticsScreen(
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("How to read this", style = MaterialTheme.typography.titleMedium)
-                Text("A reported feature flag describes what PackageManager advertises, not a guarantee that every launch will succeed. A PiP manifest declaration is app-specific metadata; the target app must cooperate at runtime.", color = muted)
+                Text("A reported feature flag describes what PackageManager advertises, not a guarantee that every launch will succeed. A PiP manifest declaration is app-specific metadata; the target app must cooperate at runtime. Android's public ActivityInfo API does not expose that declaration for arbitrary third-party apps, so that row is NOT VERIFIED.", color = muted)
                 Text("ActivityOptions.setLaunchBounds(Rect) only supplies preferred bounds. It does not select or force freeform mode, and Android may ignore the bounds. There is no public third-party API that guarantees arbitrary apps open in independent freeform windows.", color = muted)
                 Text("A missing Split screen menu item is not used as a capability test. Current Activity multi-window state is reported separately from device feature availability.", color = muted)
             }

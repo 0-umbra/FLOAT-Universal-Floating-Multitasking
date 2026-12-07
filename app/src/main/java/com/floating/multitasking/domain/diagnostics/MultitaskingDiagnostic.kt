@@ -27,30 +27,14 @@ object MultitaskingDiagnosticClassifier {
         null -> DiagnosticStatus.NOT_VERIFIED
     }
 
-    /**
-     * `null` means the package/activity lookup failed or did not return usable information.
-     * An empty successful query is also not evidence that no installed application supports PiP.
-     */
-    fun declaredPipStatus(
-        activityFlags: List<Boolean?>?,
-        querySucceeded: Boolean,
-    ): DiagnosticStatus {
-        if (!querySucceeded || activityFlags == null || activityFlags.isEmpty()) {
-            return DiagnosticStatus.NOT_VERIFIED
-        }
-        if (activityFlags.any { it == true }) return DiagnosticStatus.CONDITIONALLY_SUPPORTED
-        if (activityFlags.any { it == null }) return DiagnosticStatus.NOT_VERIFIED
-        return DiagnosticStatus.NOT_SUPPORTED
-    }
-
-    /** FLOAT itself can only be classified when its own ActivityInfo was obtained. */
-    fun ownPipStatus(activityFlag: Boolean?): DiagnosticStatus = when (activityFlag) {
+    /** FLOAT's own manifest declaration is known; null means its package metadata was unavailable. */
+    fun ownPipStatus(activityDeclaration: Boolean?): DiagnosticStatus = when (activityDeclaration) {
         true -> DiagnosticStatus.SUPPORTED
         false -> DiagnosticStatus.NOT_SUPPORTED
         null -> DiagnosticStatus.NOT_VERIFIED
     }
 
-    /** Convert an unexpected exception/null result to unknown instead of asserting absence. */
+    /** Convert exceptions/unexpected null API results to unknown rather than asserting absence. */
     fun safeRead(read: () -> Boolean?): Boolean? = try {
         read()
     } catch (_: Exception) {
