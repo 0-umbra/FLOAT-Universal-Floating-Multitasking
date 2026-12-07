@@ -31,9 +31,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
       - name: Run unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
       - name: Run Android lint
-        run: ./gradlew --no-daemon lintDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon lintDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-lint.log"
       - name: Resolve release tag and app version
         id: version
         env:
@@ -85,13 +89,17 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version_name }}
           RELEASE_CODE: ${{ steps.version.outputs.version_code }}
-        run: ./gradlew --no-daemon -PreleaseVersionName="$RELEASE_VERSION" -PreleaseVersionCode="$RELEASE_CODE" assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PreleaseVersionName="$RELEASE_VERSION" -PreleaseVersionCode="$RELEASE_CODE" assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
       - name: Build installable debug fallback
         if: steps.signing.outputs.configured != 'true'
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version_name }}
           RELEASE_CODE: ${{ steps.version.outputs.version_code }}
-        run: ./gradlew --no-daemon -PreleaseVersionName="$RELEASE_VERSION" -PreleaseVersionCode="$RELEASE_CODE" assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PreleaseVersionName="$RELEASE_VERSION" -PreleaseVersionCode="$RELEASE_CODE" assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
       - name: Prepare APK and checksum
         id: package
         env:
@@ -140,3 +148,15 @@ jobs:
           A debug-signed fallback is for testing only. For seamless upgrades, configure the same private release keystore for every release.
           EOF
           gh release create "$RELEASE_TAG" "dist/$APK_NAME" dist/SHA256SUMS --title "FLOAT $RELEASE_TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md"
+      - name: Expose Gradle failure details
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP/gradle-tests.log" "$RUNNER_TEMP/gradle-lint.log" "$RUNNER_TEMP/gradle-build.log"; do
+            if [ -f "$log" ]; then
+              DETAIL="$(tail -n 25 "$log" | tr '\n' ' ' | cut -c1-3000)"
+              echo "::error title=Gradle diagnostics::$DETAIL"
+              printf '\n### %s\n\n```text\n' "$(basename "$log")" >> "$GITHUB_STEP_SUMMARY"
+              tail -n 50 "$log" >> "$GITHUB_STEP_SUMMARY"
+              printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

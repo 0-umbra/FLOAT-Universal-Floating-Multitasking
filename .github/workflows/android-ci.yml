@@ -25,11 +25,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
       - name: Run unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
       - name: Run Android lint
-        run: ./gradlew --no-daemon lintDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon lintDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-lint.log"
       - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
       - name: Verify APK output
         run: test -s app/build/outputs/apk/debug/app-debug.apk
       - name: Upload debug APK artifact
@@ -39,3 +45,15 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Expose Gradle failure details
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP/gradle-tests.log" "$RUNNER_TEMP/gradle-lint.log" "$RUNNER_TEMP/gradle-build.log"; do
+            if [ -f "$log" ]; then
+              DETAIL="$(tail -n 25 "$log" | tr '\n' ' ' | cut -c1-3000)"
+              echo "::error title=Gradle diagnostics::$DETAIL"
+              printf '\n### %s\n\n```text\n' "$(basename "$log")" >> "$GITHUB_STEP_SUMMARY"
+              tail -n 50 "$log" >> "$GITHUB_STEP_SUMMARY"
+              printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
