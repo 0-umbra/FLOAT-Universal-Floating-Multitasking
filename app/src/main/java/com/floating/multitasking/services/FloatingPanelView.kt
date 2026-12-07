@@ -70,7 +70,7 @@ class FloatingPanelView(
         setHintTextColor(mutedColor)
         setTextColor(textColor)
         textSize = 14f
-        singleLine = true
+        isSingleLine = true
         background = rounded(raisedSurfaceColor, dp(14))
         setPadding(dp(12), dp(6), dp(12), dp(6))
     }
