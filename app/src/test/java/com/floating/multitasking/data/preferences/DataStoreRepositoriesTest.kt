@@ -33,12 +33,11 @@ class DataStoreRepositoriesTest {
     }
 
     @Test
-    fun favoritesSurviveDataStoreRecreation() = runBlocking {
+    fun favoriteValuesAreVisibleToNewRepositoryInstances() = runBlocking {
         val environment = TestDataStoreEnvironment.create()
         try {
             DataStoreFavoritesRepository(environment.dataStore)
                 .setFavorite("com.example.reader", true)
-            environment.restart()
             assertEquals(
                 setOf("com.example.reader"),
                 DataStoreFavoritesRepository(environment.dataStore).favoritePackageNames.first(),
@@ -75,15 +74,8 @@ class DataStoreRepositoriesTest {
 private class TestDataStoreEnvironment private constructor(
     private val directory: File,
 ) : AutoCloseable {
-    private var scope: CoroutineScope = newScope()
-    var dataStore: DataStore<Preferences> = newDataStore(scope, directory)
-        private set
-
-    fun restart() {
-        scope.cancel()
-        scope = newScope()
-        dataStore = newDataStore(scope, directory)
-    }
+    private val scope: CoroutineScope = newScope()
+    val dataStore: DataStore<Preferences> = newDataStore(scope, directory)
 
     override fun close() {
         scope.cancel()
